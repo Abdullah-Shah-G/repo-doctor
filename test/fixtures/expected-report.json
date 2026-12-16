@@ -1,0 +1,142 @@
+{
+  "summary": "notes-service is a small Express API with four dependencies, no tests, no CI and no lockfile. Two paths are exploitable as written: the admin route trusts an unverified JWT, and getUser interpolates the id into SQL. A committed .env and a hardcoded GitHub token mean those credentials should already be treated as leaked.",
+  "findings": [
+    {
+      "id": "secrets-committed-in-env",
+      "title": "Remove the committed .env and rotate its keys",
+      "severity": "critical",
+      "category": "security",
+      "file": ".env",
+      "line": 2,
+      "evidence": "scan_secrets found a Stripe key at .env:2 and a JWT secret at .env:3, both committed to the repository.",
+      "recommendation": "Delete .env from the working tree and history, add it to .gitignore, rotate the Stripe and JWT credentials, and commit a .env.example with empty values.",
+      "effort": "small"
+    },
+    {
+      "id": "sql-injection-getuser",
+      "title": "Parameterize the user lookup query",
+      "severity": "critical",
+      "category": "security",
+      "file": "src/db.js",
+      "line": 6,
+      "evidence": "The query is built with WHERE id = '${id}', so an id of ' OR '1'='1 returns every user.",
+      "recommendation": "Use client.query('SELECT id, email FROM users WHERE id = $1', [id]) and validate that id is a number or UUID before querying.",
+      "effort": "small"
+    },
+    {
+      "id": "jwt-decode-auth-bypass",
+      "title": "Verify the admin JWT instead of decoding it",
+      "severity": "critical",
+      "category": "security",
+      "file": "src/server.js",
+      "line": 21,
+      "evidence": "jwt.decode(req.query.token) trusts the payload without checking the signature, so a caller can mint an admin token.",
+      "recommendation": "Use jwt.verify(token, process.env.JWT_SECRET) and reject invalid or expired tokens. Read the token from the Authorization header, not the query string, so it does not land in logs.",
+      "effort": "small"
+    },
+    {
+      "id": "hardcoded-github-token",
+      "title": "Move the GitHub token out of server.js",
+      "severity": "high",
+      "category": "security",
+      "file": "src/server.js",
+      "line": 6,
+      "evidence": "GITHUB_TOKEN is a hardcoded ghp_ token that is sent as a Bearer header in fetchRepo.",
+      "recommendation": "Read the token from process.env.GITHUB_TOKEN, rotate the current one, and add a startup check that fails if it is missing.",
+      "effort": "small"
+    },
+    {
+      "id": "jsonwebtoken-8-pinned",
+      "title": "Upgrade jsonwebtoken from 8.5.1",
+      "severity": "high",
+      "category": "dependencies",
+      "file": "package.json",
+      "line": 12,
+      "evidence": "\"jsonwebtoken\": \"8.5.1\" is an exact pin to the 8.x line while 9.x is current.",
+      "recommendation": "Upgrade to jsonwebtoken 9.x and re-run the admin flow; the 8.x line has published advisories. Add a test for an expired token while you are there.",
+      "effort": "small"
+    },
+    {
+      "id": "request-unpinned",
+      "title": "Replace the deprecated, wildcard request dependency",
+      "severity": "medium",
+      "category": "dependencies",
+      "file": "package.json",
+      "line": 14,
+      "evidence": "\"request\": \"*\" accepts any version and request has been deprecated since 2020.",
+      "recommendation": "Replace request with the built-in fetch (or undici). If it must stay, pin an exact version; a wildcard makes installs unreproducible.",
+      "effort": "medium"
+    },
+    {
+      "id": "missing-lockfile",
+      "title": "Commit a lockfile",
+      "severity": "medium",
+      "category": "dependencies",
+      "file": null,
+      "line": null,
+      "evidence": "FACTS reports lockfile: null while package.json declares four dependencies, so two installs can resolve differently.",
+      "recommendation": "Run npm install once, commit package-lock.json, and use npm ci in CI and deploys.",
+      "effort": "small"
+    },
+    {
+      "id": "unhandled-async-errors",
+      "title": "Handle rejected promises in the user route",
+      "severity": "medium",
+      "category": "correctness",
+      "file": "src/server.js",
+      "line": 15,
+      "evidence": "The async handler awaits getUser with no try/catch and there is no error middleware, so a database error becomes an unhandled rejection.",
+      "recommendation": "Add an Express error middleware and forward errors (or use express-async-errors), returning 500 without leaking the database message.",
+      "effort": "small"
+    },
+    {
+      "id": "no-tests",
+      "title": "Add tests for the exploitable paths",
+      "severity": "medium",
+      "category": "maintainability",
+      "file": null,
+      "line": null,
+      "evidence": "hasTests is false and package.json only defines a start script, so none of the auth or SQL code is exercised.",
+      "recommendation": "Add a runner (vitest or node:test) and cover getUser with an injection payload and the admin route with a forged token. Wire it to npm test.",
+      "effort": "medium"
+    },
+    {
+      "id": "no-ci",
+      "title": "Add a CI workflow",
+      "severity": "low",
+      "category": "ci",
+      "file": null,
+      "line": null,
+      "evidence": "FACTS has hasCi: false and there is no .github/workflows directory.",
+      "recommendation": "Add a workflow that installs with npm ci, runs lint and tests, and fails on a high-severity repo-doctor report.",
+      "effort": "small"
+    },
+    {
+      "id": "thin-readme",
+      "title": "Document setup, env vars and routes",
+      "severity": "low",
+      "category": "docs",
+      "file": "README.md",
+      "line": 3,
+      "evidence": "The README is a title and one sentence; it does not list DATABASE_URL, the two routes, or how to run the service.",
+      "recommendation": "Add prerequisites, the required env vars, the two routes, and a curl example. Move the production URL and license into their own sections.",
+      "effort": "small"
+    },
+    {
+      "id": "no-license",
+      "title": "Add a license",
+      "severity": "low",
+      "category": "docs",
+      "file": null,
+      "line": null,
+      "evidence": "FACTS has hasLicense: false, so a reader has no legal permission to reuse the code.",
+      "recommendation": "Add an MIT (or chosen) LICENSE file and a license line in the README.",
+      "effort": "small"
+    }
+  ],
+  "nextSteps": [
+    "Rotate the Stripe, JWT and GitHub credentials, then remove .env from the repo and its history.",
+    "Replace jwt.decode with jwt.verify and parameterize the getUser query; add a test for a forged token and an injection payload.",
+    "Commit a lockfile and add a CI workflow that runs the tests on every push."
+  ]
+}
