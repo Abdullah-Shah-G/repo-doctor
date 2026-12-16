@@ -53,6 +53,31 @@ describe("tool definitions", () => {
 
     const readFile = definitions.find((tool) => tool.name === "read_file");
     expect(readFile?.parameters.required).toEqual(["path"]);
+
+    // Some providers validate tool calls against this schema on their side.
+    // Optional free-text filters must accept "" (and null) instead of minLength 1.
+    const scanSecrets = definitions.find((tool) => tool.name === "scan_secrets");
+    const scanProps = scanSecrets?.parameters.properties as Record<
+      string,
+      { anyOf?: { maxLength?: number }[]; minLength?: number }
+    >;
+    expect(scanProps.prefix?.minLength).toBeUndefined();
+    expect(JSON.stringify(scanProps.prefix)).toContain('"type":"string"');
+  });
+});
+
+describe("tolerant optional arguments", () => {
+  it("treats blank and null optional filters as omitted", async () => {
+    const files = await ok("list_files", { prefix: "", pattern: "   " });
+    expect(files.returned).toBe(5);
+
+    const deps = await ok("list_dependencies", { path: null });
+    expect(deps.path).toBe("package.json");
+    expect(deps.count).toBe(4);
+
+    const secrets = await ok("scan_secrets", { prefix: "", limit: 20 });
+    expect(secrets.scannedFiles).toBe(5);
+    expect(secrets.hits).toHaveLength(3);
   });
 });
 
@@ -103,6 +128,49 @@ describe("read_file", () => {
     ).toContain("has 11 lines");
     expect(await fail("read_file", { path: "nope.txt" })).toContain("does not exist");
   });
+
+  it("caps each read at 80 lines so tool results do not swamp the context", async () => {
+    const fixture = new FixtureSource({
+      files: {
+        "big.txt": Array.from({ length: 120 }, (_, index) => `line ${index + 1}`).join("\n"),
+      },
+    });
+    const outcome = await runTool(
+      "read_file",
+      { path: "big.txt", startLine: 1, endLine: 120 },
+      { source: fixture, overview: await fixture.overview(), maxBytes: 24_000 },
+    );
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) {
+      return;
+    }
+    const data = outcome.data as {
+      totalLines: number;
+      endLine: number;
+      truncated: boolean;
+      numberedText: string;
+    };
+    expect(data.totalLines).toBe(120);
+    expect(data.endLine).toBe(80);
+    expect(data.truncated).toBe(true);
+    expect(data.numberedText).not.toContain("81|");
+  });
+
+  it("masks credential-like values before the model sees them", async () => {
+    const env = await ok("read_file", { path: ".env" });
+    expect(env.numberedText).toContain("2| STRIPE_SECRET_KEY=sk_t***mple");
+    expect(env.numberedText).toContain("3| JWT_SECRET=dev-***-use");
+    expect(env.numberedText).not.toContain("sk_test_exampleexampleexample");
+    expect(env.numberedText).not.toContain("dev-secret-do-not-use");
+
+    const server = await ok("read_file", {
+      path: "src/server.js",
+      startLine: 6,
+      endLine: 6,
+    });
+    expect(server.numberedText).toContain('const GITHUB_TOKEN = "ghp_***mple";');
+    expect(server.numberedText).not.toContain("ghp_exampleexampleexampleexampleexample");
+  });
 });
 
 describe("search_code", () => {
@@ -120,6 +188,13 @@ describe("search_code", () => {
   it("returns no hits for text that is not there", async () => {
     const result = await ok("search_code", { query: "nothing-like-this" });
     expect(result.hits).toEqual([]);
+  });
+
+  it("masks secrets in matched lines too", async () => {
+    const result = await ok("search_code", { query: "GITHUB_TOKEN" });
+    const serialized = JSON.stringify(result);
+    expect(serialized).toContain("ghp_***mple");
+    expect(serialized).not.toContain("ghp_exampleexampleexampleexampleexample");
   });
 });
 

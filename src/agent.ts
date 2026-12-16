@@ -45,8 +45,13 @@ export type AgentResult = {
 };
 
 const MAX_REPAIRS = 2;
-const MAX_TOOL_RESULT_CHARS = 16_000;
+const MAX_TOOL_RESULT_CHARS = 12_000;
 const MAX_TREE_LINES = 160;
+// Keep the tool results sent to the model under a rough token budget. Providers
+// with low tokens-per-minute tiers reject the whole request when the growing
+// conversation (mostly file reads) crosses their limit.
+const MAX_CONTEXT_TOOL_CHARS = 14_000;
+const COMPACTED_TOOL_CHARS = 350;
 
 export const SYSTEM_PROMPT = `You are repo-doctor, a senior engineer auditing a repository for its owner.
 
@@ -57,6 +62,8 @@ Rules:
 - Evidence must be a short quote or a concrete fact you gathered. Never invent code.
 - Never reproduce a credential. Refer to it by kind (for example "a hardcoded GitHub token") and cite the line.
 - Be specific. "Add tests" is not a finding; "the /admin route has no test for a forged token" is.
+- For a small repository, inspect every source file that could contain a finding (not just the first one) and the README before writing the report.
+- Report each root cause once. Do not split one issue into several findings with different titles.
 - Missing tests, CI, lockfile, license or docs are repo-level findings: file null, line null.
 - Do not claim a CVE unless you are certain of it. Saying "pinned to 8.5.1 while 9.x is current" is safer and still useful.
 - Severity: critical = exploitable now or data loss; high = likely security or correctness failure; medium = real dependency or maintenance risk; low = hygiene.
@@ -156,6 +163,51 @@ function toolMessage(outcome: { ok: boolean; data?: unknown; error?: string }): 
   });
 }
 
+function compactHistory(messages: ChatMessage[]): ChatMessage[] {
+  const toolIndices: number[] = [];
+  let total = 0;
+  for (const [index, message] of messages.entries()) {
+    if (message.role === "tool") {
+      toolIndices.push(index);
+      total += message.content.length;
+    }
+  }
+  if (total <= MAX_CONTEXT_TOOL_CHARS) {
+    return messages;
+  }
+
+  const sizes = toolIndices.map((index) => {
+    const message = messages[index];
+    return message?.role === "tool" ? message.content.length : 0;
+  });
+
+  let fullCount = 0;
+  let suffix = 0;
+  for (let count = 1; count <= toolIndices.length; count += 1) {
+    const size = sizes[sizes.length - count] ?? 0;
+    const olderCount = toolIndices.length - count;
+    if (suffix + size + olderCount * COMPACTED_TOOL_CHARS > MAX_CONTEXT_TOOL_CHARS) {
+      break;
+    }
+    suffix += size;
+    fullCount = count;
+  }
+
+  const compactedIndices = new Set(toolIndices.slice(0, toolIndices.length - fullCount));
+  return messages.map((message, index) => {
+    if (message.role !== "tool" || !compactedIndices.has(index)) {
+      return message;
+    }
+    if (message.content.length <= COMPACTED_TOOL_CHARS) {
+      return message;
+    }
+    return {
+      ...message,
+      content: `${message.content.slice(0, COMPACTED_TOOL_CHARS)} … [earlier result compacted to save context]`,
+    };
+  });
+}
+
 async function withTimeout<T>(
   promise: Promise<T>,
   ms: number,
@@ -228,7 +280,7 @@ export async function runAgent(options: AgentOptions): Promise<AgentResult> {
     step: number,
   ): Promise<AssistantMessage> => {
     onEvent?.({ type: "model", step });
-    const response = await provider.chat(messages, {
+    const response = await provider.chat(compactHistory(messages), {
       tools: withTools ? tools : [],
       signal,
       onFallback,

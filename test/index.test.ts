@@ -62,6 +62,38 @@ describe("analyzeRepository", () => {
     expect(events.filter((event) => event.type === "tool")).toHaveLength(6);
   });
 
+  it("replays the genuinely recorded live transcript offline", async () => {
+    const transcriptPath = `${fixturesDir}/recorded-transcript.json`;
+    const transcriptRaw = await readFile(transcriptPath, "utf8");
+    expect(transcriptRaw).toContain("Genuine recording");
+    expect(transcriptRaw).not.toContain("sk_test_exampleexampleexample");
+    expect(transcriptRaw).not.toContain("ghp_exampleexampleexampleexampleexample");
+
+    const result = await analyzeRepository({
+      source: { kind: "local", directory: demoDir },
+      config,
+      replay: transcriptPath,
+    });
+
+    expect(result.meta).toMatchObject({
+      ref: "local/example-repo",
+      sourceLabel: "local directory",
+      model: "openai/gpt-oss-120b",
+      modelCalls: 7,
+      toolCalls: 6,
+    });
+    expect(result.modelCalls).toBe(7);
+    expect(result.toolCalls).toBe(6);
+    expect(result.report.findings).toHaveLength(7);
+    expect(result.report.nextSteps.length).toBeGreaterThanOrEqual(1);
+
+    const serialized = JSON.stringify(result.report);
+    expect(serialized).not.toContain("sk_test_exampleexampleexample");
+    expect(serialized).not.toContain("ghp_exampleexampleexampleexampleexample");
+    expect(serialized).not.toContain("dev-secret-do-not-use");
+    expect(serialized).toContain("sk_t***mple");
+  });
+
   it("analyzes a fixture source with a recorded clean report", async () => {
     const tree = await tempTree({
       "repo.json": JSON.stringify({

@@ -3,6 +3,7 @@ import { z } from "zod";
 
 export const DEFAULT_BASE_URL = "https://api.groq.com/openai/v1";
 export const DEFAULT_MODEL = "openai/gpt-oss-120b";
+export const DEFAULT_FALLBACK_MODEL = "openai/gpt-oss-20b";
 export const DEFAULT_CONFIG_FILE = "repo-doctor.config.json";
 
 /**
@@ -12,7 +13,7 @@ export const DEFAULT_CONFIG_FILE = "repo-doctor.config.json";
 export const ConfigSchema = z.object({
   baseUrl: z.url().default(DEFAULT_BASE_URL),
   model: z.string().min(1).default(DEFAULT_MODEL),
-  fallbackModel: z.string().min(1).optional(),
+  fallbackModel: z.string().min(1).default(DEFAULT_FALLBACK_MODEL),
   maxSteps: z.number().int().min(1).max(24).default(8),
   requestTimeoutMs: z.number().int().min(1_000).max(120_000).default(45_000),
   maxFileBytes: z.number().int().min(1_000).max(1_000_000).default(24_000),

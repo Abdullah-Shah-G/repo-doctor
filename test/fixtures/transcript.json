@@ -1,5 +1,5 @@
 {
-  "note": "Hand-authored fixture for the offline demo and tests. It is not a recorded model run; re-record it with --record and a real key when convenient.",
+  "note": "Hand-authored deterministic fixture for unit tests that assert exact report output; it is scripted, not recorded. The genuine recording is test/fixtures/recorded-transcript.json.",
   "repo": "local/example-repo",
   "model": "scripted-fixture",
   "responses": [

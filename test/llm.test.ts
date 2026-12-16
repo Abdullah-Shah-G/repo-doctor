@@ -194,6 +194,70 @@ describe("OpenAiProvider", () => {
     expect(fallbacks).toEqual(["primary->fallback"]);
   });
 
+  it("flags a 413 request-too-large instead of retrying the same request", async () => {
+    const { provider, calls, sleeps } = providerWith(
+      [
+        new Response(
+          JSON.stringify({
+            error: {
+              message:
+                "Request too large for model `primary`: Limit 8000, Requested 9916",
+            },
+          }),
+          { status: 413 },
+        ),
+      ],
+      { fallbackModel: undefined },
+    );
+
+    await expect(provider.chat([{ role: "user", content: "hi" }])).rejects.toMatchObject({
+      code: "too_large",
+      status: 413,
+    });
+    expect(calls).toHaveLength(1);
+    expect(sleeps).toEqual([]);
+  });
+
+  it("honors a retry delay mentioned in a 429 body", async () => {
+    const { provider, calls, sleeps } = providerWith([
+      new Response(
+        JSON.stringify({
+          error: {
+            message: "Rate limit reached. Please try again in 2.5s. Need more tokens?",
+          },
+        }),
+        { status: 429 },
+      ),
+      wire({ content: "after the wait" }),
+    ]);
+
+    const response = await provider.chat([{ role: "user", content: "hi" }]);
+    expect(response.content).toBe("after the wait");
+    expect(calls).toHaveLength(2);
+    expect(sleeps).toEqual([2_500]);
+  });
+
+  it("retries a provider-rejected tool call, then succeeds", async () => {
+    const { provider, calls } = providerWith([
+      new Response(
+        JSON.stringify({
+          error: {
+            message:
+              "Tool call validation failed: parameters for tool scan_secrets did not match schema",
+            type: "invalid_request_error",
+            code: "tool_use_failed",
+          },
+        }),
+        { status: 400 },
+      ),
+      wire({ content: "second try" }),
+    ]);
+
+    const response = await provider.chat([{ role: "user", content: "hi" }]);
+    expect(response.content).toBe("second try");
+    expect(calls).toHaveLength(2);
+  });
+
   it("falls back immediately when the model does not exist", async () => {
     const { provider, calls, sleeps } = providerWith([
       new Response(JSON.stringify({ error: { message: "model not found" } }), {

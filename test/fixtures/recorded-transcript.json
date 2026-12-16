@@ -1,0 +1,121 @@
+{
+  "note": "Genuine recording: a live Groq run of openai/gpt-oss-120b against demo/example-repo on 2026-12-16, captured with --record. Replayed offline by npm run demo and the tests. Secret values are masked in tool output and absent from this file.",
+  "repo": "local/example-repo",
+  "model": "openai/gpt-oss-120b",
+  "responses": [
+    {
+      "content": "",
+      "toolCalls": [
+        {
+          "name": "scan_secrets",
+          "arguments": {
+            "limit": 20,
+            "prefix": null
+          }
+        }
+      ],
+      "model": "openai/gpt-oss-120b",
+      "usage": {
+        "promptTokens": 1413,
+        "completionTokens": 45
+      }
+    },
+    {
+      "content": "",
+      "toolCalls": [
+        {
+          "name": "read_file",
+          "arguments": {
+            "endLine": 20,
+            "path": ".env",
+            "startLine": 1
+          }
+        }
+      ],
+      "model": "openai/gpt-oss-120b",
+      "usage": {
+        "promptTokens": 1558,
+        "completionTokens": 66
+      }
+    },
+    {
+      "content": "",
+      "toolCalls": [
+        {
+          "name": "read_file",
+          "arguments": {
+            "endLine": 200,
+            "path": "package.json",
+            "startLine": 1
+          }
+        }
+      ],
+      "model": "openai/gpt-oss-120b",
+      "usage": {
+        "promptTokens": 1680,
+        "completionTokens": 46
+      }
+    },
+    {
+      "content": "",
+      "toolCalls": [
+        {
+          "name": "read_file",
+          "arguments": {
+            "endLine": 200,
+            "path": "src/server.js",
+            "startLine": 1
+          }
+        }
+      ],
+      "model": "openai/gpt-oss-120b",
+      "usage": {
+        "promptTokens": 1934,
+        "completionTokens": 90
+      }
+    },
+    {
+      "content": "",
+      "toolCalls": [
+        {
+          "name": "read_file",
+          "arguments": {
+            "endLine": 200,
+            "path": "src/db.js",
+            "startLine": 1
+          }
+        }
+      ],
+      "model": "openai/gpt-oss-120b",
+      "usage": {
+        "promptTokens": 2315,
+        "completionTokens": 232
+      }
+    },
+    {
+      "content": "",
+      "toolCalls": [
+        {
+          "name": "list_dependencies",
+          "arguments": {
+            "path": "package.json"
+          }
+        }
+      ],
+      "model": "openai/gpt-oss-120b",
+      "usage": {
+        "promptTokens": 2510,
+        "completionTokens": 355
+      }
+    },
+    {
+      "content": "{\n  \"summary\": \"The repository is a tiny Express notes API with a few source files and a package manifest. It contains multiple critical security issues, including hard‑coded credentials and insecure authentication logic, plus a high‑risk SQL injection. Maintenance gaps such as missing lockfile, tests, CI and license further increase risk.\",\n  \"findings\": [\n    {\n      \"id\": \"hardcoded-github-token\",\n      \"title\": \"GitHub token hard‑coded in source code\",\n      \"severity\": \"critical\",\n      \"category\": \"security\",\n      \"file\": \"src/server.js\",\n      \"line\": 6,\n      \"evidence\": \"const GITHUB_TOKEN = \\\"ghp_***mple\\\";\",\n      \"recommendation\": \"Remove the token from code, store it in environment variables (e.g., process.env.GITHUB_TOKEN), and rotate the compromised token immediately. Add .gitignore rules to prevent committing secrets.\",\n      \"effort\": \"small\"\n    },\n    {\n      \"id\": \"committed-secrets\",\n      \"title\": \"Sensitive credentials committed in .env\",\n      \"severity\": \"critical\",\n      \"category\": \"security\",\n      \"file\": \".env\",\n      \"line\": 2,\n      \"evidence\": \"STRIPE_SECRET_KEY=sk_t***mple\\nJWT_SECRET=dev-***-use\",\n      \"recommendation\": \"Delete the .env file from the repository history, generate new secrets, and load them via environment variables in production. Add .env to .gitignore and consider a secret manager.\",\n      \"effort\": \"small\"\n    },\n    {\n      \"id\": \"sql-injection\",\n      \"title\": \"SQL injection via string‑interpolated query in getUser\",\n      \"severity\": \"high\",\n      \"category\": \"security\",\n      \"file\": \"src/db.js\",\n      \"line\": 6,\n      \"evidence\": \"const result = await client.query(`SELECT * FROM users WHERE id = '${id}'`);\",\n      \"recommendation\": \"Use parameterized queries: client.query('SELECT * FROM users WHERE id = $1', [id]); This prevents injection attacks.\",\n      \"effort\": \"small\"\n    },\n    {\n      \"id\": \"admin-token-bypass\",\n      \"title\": \"Admin endpoint trusts unverified JWT payload\",\n      \"severity\": \"high\",\n      \"category\": \"security\",\n      \"file\": \"src/server.js\",\n      \"line\": 21,\n      \"evidence\": \"const token = jwt.decode(req.query.token);\\nif (token.role === \\\"admin\\\") {\",\n      \"recommendation\": \"Replace jwt.decode with jwt.verify using the secret from JWT_SECRET, and validate token expiration and signature. Reject requests lacking a valid token.\",\n      \"effort\": \"small\"\n    },\n    {\n      \"id\": \"unpinned-request-dep\",\n      \"title\": \"Unpinned wildcard dependency on deprecated 'request' library\",\n      \"severity\": \"medium\",\n      \"category\": \"dependencies\",\n      \"file\": \"package.json\",\n      \"line\": 14,\n      \"evidence\": \"\\\"request\\\": \\\"*\\\"\",\n      \"recommendation\": \"Remove the 'request' package (it is deprecated) and replace it with a maintained alternative like 'node-fetch' or 'axios'. Pin the version to a specific semver range.\",\n      \"effort\": \"medium\"\n    },\n    {\n      \"id\": \"missing-lockfile\",\n      \"title\": \"No lockfile committed, leading to nondeterministic installs\",\n      \"severity\": \"medium\",\n      \"category\": \"maintainability\",\n      \"file\": null,\n      \"line\": null,\n      \"evidence\": \"Repository manifest reports lockfile: null\",\n      \"recommendation\": \"Generate and commit a package-lock.json (or yarn.lock) to lock dependency versions and improve reproducible builds.\",\n      \"effort\": \"small\"\n    },\n    {\n      \"id\": \"missing-ci-tests-license\",\n      \"title\": \"Repository lacks CI configuration, tests, and license file\",\n      \"severity\": \"low\",\n      \"category\": \"ci\",\n      \"file\": null,\n      \"line\": null,\n      \"evidence\": \"hasCi: false, hasTests: false, hasLicense: false\",\n      \"recommendation\": \"Add a CI workflow (e.g., GitHub Actions) that runs linting and tests, create a test suite for API routes, and include an appropriate open‑source license.\",\n      \"effort\": \"medium\"\n    }\n  ],\n  \"nextSteps\": [\n    \"Remove all hard‑coded credentials and rotate the exposed secrets.\",\n    \"Fix the SQL injection and admin token verification to properly validate inputs.\",\n    \"Add a lockfile, CI pipeline, tests, and a license to improve maintainability and security posture.\"\n  ]\n}",
+      "toolCalls": [],
+      "model": "openai/gpt-oss-120b",
+      "usage": {
+        "promptTokens": 2664,
+        "completionTokens": 1460
+      }
+    }
+  ]
+}

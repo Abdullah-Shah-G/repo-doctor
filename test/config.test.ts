@@ -4,6 +4,7 @@ import {
   ConfigError,
   DEFAULT_BASE_URL,
   DEFAULT_CONFIG_FILE,
+  DEFAULT_FALLBACK_MODEL,
   DEFAULT_MODEL,
   configFromEnv,
   loadConfig,
@@ -22,6 +23,7 @@ describe("config", () => {
       const config = await loadConfig({ file: file.path, env: {} });
       expect(config.baseUrl).toBe(DEFAULT_BASE_URL);
       expect(config.model).toBe(DEFAULT_MODEL);
+      expect(config.fallbackModel).toBe(DEFAULT_FALLBACK_MODEL);
       expect(config.maxSteps).toBe(8);
       expect(config.requestTimeoutMs).toBe(45_000);
       expect(config.maxFileBytes).toBe(24_000);

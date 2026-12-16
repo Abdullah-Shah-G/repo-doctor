@@ -11,7 +11,7 @@ import type {
   ChatOptions,
   ChatProvider,
 } from "../src/llm.js";
-import { LocalSource } from "../src/local.js";
+import { FixtureSource, LocalSource } from "../src/local.js";
 import {
   ReportError,
   validateReport,
@@ -292,6 +292,61 @@ describe("runAgent", () => {
       reason: "primary overloaded",
     });
     expect(result.model).toBe("fallback");
+  });
+
+  it("compacts older tool results when the history crosses the context budget", async () => {
+    const fixture = new FixtureSource({
+      files: {
+        "big.txt": Array.from(
+          { length: 80 },
+          (_, index) => `${index + 1}: ${"x".repeat(120)}`,
+        ).join("\n"),
+      },
+    });
+    const fixtureOverview = await fixture.overview();
+    const simpleReport: Report = {
+      summary: "A synthetic fixture with one long file used to test context compaction.",
+      findings: [
+        {
+          id: "long-file",
+          title: "A single test file is too long for one read",
+          severity: "low",
+          category: "maintainability",
+          file: "big.txt",
+          line: 1,
+          evidence: "The file contains 80 long lines and needs slicing.",
+          recommendation: "Split the file or read it in smaller slices.",
+          effort: "small",
+        },
+      ],
+      nextSteps: ["Keep testing compaction."],
+    };
+    const provider = new ScriptedProvider([
+      { toolCalls: [{ name: "read_file", arguments: { path: "big.txt" } }] },
+      {
+        toolCalls: [
+          { name: "read_file", arguments: { path: "big.txt", startLine: 1, endLine: 80 } },
+        ],
+      },
+      finalTurn(simpleReport),
+    ]);
+
+    const result = await runAgent({
+      source: fixture,
+      overview: fixtureOverview,
+      provider,
+    });
+
+    expect(result.toolCalls).toBe(2);
+    const sent = (provider.calls[2] ?? []).filter((message) => message.role === "tool");
+    expect(sent).toHaveLength(2);
+    const first = sent[0];
+    const second = sent[1];
+    expect(first?.role === "tool" ? first.content.length : 0).toBeLessThan(600);
+    expect(first?.role === "tool" ? first.content : "").toContain(
+      "compacted to save context",
+    );
+    expect(second?.role === "tool" ? second.content.length : 0).toBeGreaterThan(5_000);
   });
 
   it("marks a report as using a fallback when two models answered", async () => {

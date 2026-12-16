@@ -132,6 +132,14 @@ function explainError(error: unknown): string[] {
       network: ["Check the network and the base URL."],
       timeout: ["Raise --timeout-ms, or use a smaller model."],
       model: ["Pass a model your key can use with --model, or set a --fallback-model."],
+      tool_call: [
+        "The model generated an invalid tool call; it is retried, then the fallback model is tried.",
+        "If this repeats, use another --model that handles tools well.",
+      ],
+      too_large: [
+        "One request exceeded the provider's rate or context limit.",
+        "Raise your provider tier, use a model/endpoint with a larger limit, or pass a smaller --max-steps.",
+      ],
       bad_response: ["The endpoint may not be OpenAI-compatible; check --base-url."],
       provider: ["The provider failed; retry, or set --fallback-model."],
     };

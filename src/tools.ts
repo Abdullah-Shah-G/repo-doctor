@@ -12,10 +12,27 @@ export type ToolOutcome =
   | { ok: true; data: unknown }
   | { ok: false; error: string };
 
+/**
+ * Optional free-text argument. Some OpenAI-compatible providers (notably Groq
+ * with gpt-oss models) validate generated tool calls against our JSON schema on
+ * the server and reject `""` when minLength is 1. Accept blank/nullish values
+ * here and treat them as "omitted" so the call reaches the tool instead.
+ */
+const optionalText = (max: number) =>
+  z
+    .string()
+    .max(max)
+    .nullable()
+    .optional()
+    .transform((value) => {
+      const trimmed = value?.trim();
+      return trimmed ? trimmed : undefined;
+    });
+
 const ListFilesArgs = z
   .object({
-    prefix: z.string().min(1).max(200).optional(),
-    pattern: z.string().min(1).max(120).optional(),
+    prefix: optionalText(200),
+    pattern: optionalText(120),
     limit: z.number().int().min(1).max(200).default(50),
   })
   .strict();
@@ -38,13 +55,13 @@ const SearchArgs = z
 const ScanSecretsArgs = z
   .object({
     limit: z.number().int().min(1).max(100).default(30),
-    prefix: z.string().min(1).max(200).optional(),
+    prefix: optionalText(200),
   })
   .strict();
 
 const ListDependenciesArgs = z
   .object({
-    path: z.string().min(1).max(300).optional(),
+    path: optionalText(300),
   })
   .strict();
 
@@ -95,7 +112,7 @@ const SPECS: Spec[] = [
   defineTool({
     name: "read_file",
     description:
-      "Read a text file with line numbers. Use startLine and endLine for a slice (at most 400 lines per call). Quotes in your report must come from what this returned; paths must be exact.",
+      "Read a text file with line numbers. Use startLine and endLine for a slice (at most 80 lines per call). Quotes in your report must come from what this returned; paths must be exact.",
     schema: ReadFileArgs,
     async run(args, context) {
       const file = await context.source.readFile(args.path, {
@@ -104,8 +121,9 @@ const SPECS: Spec[] = [
       const lines = file.text.split(/\r?\n/);
       const totalLines = lines.length;
       const start = args.startLine ?? 1;
-      const requestedEnd = args.endLine ?? Math.min(totalLines, start + 399);
-      const end = Math.min(requestedEnd, totalLines);
+      const MAX_READ_LINES = 80;
+      const requestedEnd = args.endLine ?? Math.min(totalLines, start + MAX_READ_LINES - 1);
+      const end = Math.min(requestedEnd, totalLines, start + MAX_READ_LINES - 1);
 
       if (start > totalLines) {
         return {
@@ -120,7 +138,10 @@ const SPECS: Spec[] = [
       const width = String(end).length;
       const numberedText = lines
         .slice(start - 1, end)
-        .map((line, index) => `${String(start + index).padStart(width)}| ${line}`)
+        .map(
+          (line, index) =>
+            `${String(start + index).padStart(width)}| ${redactSecrets(line)}`,
+        )
         .join("\n");
 
       return {
@@ -150,7 +171,7 @@ const SPECS: Spec[] = [
           query: args.query,
           returned: hits.length,
           truncated: hits.length >= args.limit,
-          hits,
+          hits: hits.map((hit) => ({ ...hit, text: redactSecrets(hit.text) })),
         },
       };
     },
@@ -261,6 +282,39 @@ function maskSecret(value: string): string {
     return "***";
   }
   return `${value.slice(0, 4)}***${value.slice(-4)}`;
+}
+
+/**
+ * Mask credential-like values in any text returned to the model. scan_secrets
+ * already masks its hits, but read_file and search_code would otherwise hand
+ * the raw .env or hardcoded token to the model and let it echo it in a report.
+ */
+function redactSecrets(line: string): string {
+  let redacted = line;
+  for (const pattern of SECRET_PATTERNS) {
+    const regex = new RegExp(pattern.source, "gi");
+    if (pattern.group === 0) {
+      redacted = redacted.replace(regex, (match) => maskSecret(match));
+      continue;
+    }
+    redacted = redacted.replace(
+      regex,
+      (match: string, value: string, offset: number, whole: string) => {
+        if (!value || PLACEHOLDER.test(value)) {
+          return match;
+        }
+        if (value.includes(".")) {
+          const start = offset + match.lastIndexOf(value);
+          const quoted = `"'`.includes(whole[start - 1] ?? "");
+          if (!quoted) {
+            return match;
+          }
+        }
+        return match.replace(value, maskSecret(value));
+      },
+    );
+  }
+  return redacted;
 }
 
 async function scanSecrets(
