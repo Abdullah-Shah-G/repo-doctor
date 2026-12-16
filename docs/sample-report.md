@@ -2,138 +2,90 @@
 
 <demo/example-repo>
 
-**12 findings:** 3 critical, 2 high, 4 medium, 3 low
+**7 findings:** 2 critical, 2 high, 2 medium, 1 low
 
-notes-service is a small Express API with four dependencies, no tests, no CI and no lockfile. Two paths are exploitable as written: the admin route trusts an unverified JWT, and getUser interpolates the id into SQL. A committed .env and a hardcoded GitHub token mean those credentials should already be treated as leaked.
+The repository is a tiny Express notes API with a few source files and a package manifest. It contains multiple critical security issues, including hard‑coded credentials and insecure authentication logic, plus a high‑risk SQL injection. Maintenance gaps such as missing lockfile, tests, CI and license further increase risk.
 
 ## Findings
 
-### 1. [CRITICAL] Remove the committed .env and rotate its keys
+### 1. [CRITICAL] Sensitive credentials committed in .env
 
 - **Category:** security
 - **Location:** `.env:2`
 - **Effort:** small
 
-**Evidence:** scan_secrets found a Stripe key at .env:2 and a JWT secret at .env:3, both committed to the repository.
+**Evidence:** STRIPE_SECRET_KEY=sk_t***mple
+JWT_SECRET=dev-***-use
 
-**Recommendation:** Delete .env from the working tree and history, add it to .gitignore, rotate the Stripe and JWT credentials, and commit a .env.example with empty values.
+**Recommendation:** Delete the .env file from the repository history, generate new secrets, and load them via environment variables in production. Add .env to .gitignore and consider a secret manager.
 
-### 2. [CRITICAL] Parameterize the user lookup query
-
-- **Category:** security
-- **Location:** `src/db.js:6`
-- **Effort:** small
-
-**Evidence:** The query is built with WHERE id = '${id}', so an id of ' OR '1'='1 returns every user.
-
-**Recommendation:** Use client.query('SELECT id, email FROM users WHERE id = $1', [id]) and validate that id is a number or UUID before querying.
-
-### 3. [CRITICAL] Verify the admin JWT instead of decoding it
-
-- **Category:** security
-- **Location:** `src/server.js:21`
-- **Effort:** small
-
-**Evidence:** jwt.decode(req.query.token) trusts the payload without checking the signature, so a caller can mint an admin token.
-
-**Recommendation:** Use jwt.verify(token, process.env.JWT_SECRET) and reject invalid or expired tokens. Read the token from the Authorization header, not the query string, so it does not land in logs.
-
-### 4. [HIGH] Move the GitHub token out of server.js
+### 2. [CRITICAL] GitHub token hard‑coded in source code
 
 - **Category:** security
 - **Location:** `src/server.js:6`
 - **Effort:** small
 
-**Evidence:** GITHUB_TOKEN is a hardcoded ghp_ token that is sent as a Bearer header in fetchRepo.
+**Evidence:** const GITHUB_TOKEN = "ghp_***mple";
 
-**Recommendation:** Read the token from process.env.GITHUB_TOKEN, rotate the current one, and add a startup check that fails if it is missing.
+**Recommendation:** Remove the token from code, store it in environment variables (e.g., process.env.GITHUB_TOKEN), and rotate the compromised token immediately. Add .gitignore rules to prevent committing secrets.
 
-### 5. [HIGH] Upgrade jsonwebtoken from 8.5.1
+### 3. [HIGH] SQL injection via string‑interpolated query in getUser
 
-- **Category:** dependencies
-- **Location:** `package.json:12`
+- **Category:** security
+- **Location:** `src/db.js:6`
 - **Effort:** small
 
-**Evidence:** "jsonwebtoken": "8.5.1" is an exact pin to the 8.x line while 9.x is current.
+**Evidence:** const result = await client.query(`SELECT * FROM users WHERE id = '${id}'`);
 
-**Recommendation:** Upgrade to jsonwebtoken 9.x and re-run the admin flow; the 8.x line has published advisories. Add a test for an expired token while you are there.
+**Recommendation:** Use parameterized queries: client.query('SELECT * FROM users WHERE id = $1', [id]); This prevents injection attacks.
 
-### 6. [MEDIUM] Replace the deprecated, wildcard request dependency
+### 4. [HIGH] Admin endpoint trusts unverified JWT payload
+
+- **Category:** security
+- **Location:** `src/server.js:21`
+- **Effort:** small
+
+**Evidence:** const token = jwt.decode(req.query.token);
+if (token.role === "admin") {
+
+**Recommendation:** Replace jwt.decode with jwt.verify using the secret from JWT_SECRET, and validate token expiration and signature. Reject requests lacking a valid token.
+
+### 5. [MEDIUM] Unpinned wildcard dependency on deprecated 'request' library
 
 - **Category:** dependencies
 - **Location:** `package.json:14`
 - **Effort:** medium
 
-**Evidence:** "request": "*" accepts any version and request has been deprecated since 2020.
+**Evidence:** "request": "*"
 
-**Recommendation:** Replace request with the built-in fetch (or undici). If it must stay, pin an exact version; a wildcard makes installs unreproducible.
+**Recommendation:** Remove the 'request' package (it is deprecated) and replace it with a maintained alternative like 'node-fetch' or 'axios'. Pin the version to a specific semver range.
 
-### 7. [MEDIUM] Commit a lockfile
-
-- **Category:** dependencies
-- **Location:** repository-wide
-- **Effort:** small
-
-**Evidence:** FACTS reports lockfile: null while package.json declares four dependencies, so two installs can resolve differently.
-
-**Recommendation:** Run npm install once, commit package-lock.json, and use npm ci in CI and deploys.
-
-### 8. [MEDIUM] Handle rejected promises in the user route
-
-- **Category:** correctness
-- **Location:** `src/server.js:15`
-- **Effort:** small
-
-**Evidence:** The async handler awaits getUser with no try/catch and there is no error middleware, so a database error becomes an unhandled rejection.
-
-**Recommendation:** Add an Express error middleware and forward errors (or use express-async-errors), returning 500 without leaking the database message.
-
-### 9. [MEDIUM] Add tests for the exploitable paths
+### 6. [MEDIUM] No lockfile committed, leading to nondeterministic installs
 
 - **Category:** maintainability
 - **Location:** repository-wide
-- **Effort:** medium
+- **Effort:** small
 
-**Evidence:** hasTests is false and package.json only defines a start script, so none of the auth or SQL code is exercised.
+**Evidence:** Repository manifest reports lockfile: null
 
-**Recommendation:** Add a runner (vitest or node:test) and cover getUser with an injection payload and the admin route with a forged token. Wire it to npm test.
+**Recommendation:** Generate and commit a package-lock.json (or yarn.lock) to lock dependency versions and improve reproducible builds.
 
-### 10. [LOW] Add a CI workflow
+### 7. [LOW] Repository lacks CI configuration, tests, and license file
 
 - **Category:** ci
 - **Location:** repository-wide
-- **Effort:** small
+- **Effort:** medium
 
-**Evidence:** FACTS has hasCi: false and there is no .github/workflows directory.
+**Evidence:** hasCi: false, hasTests: false, hasLicense: false
 
-**Recommendation:** Add a workflow that installs with npm ci, runs lint and tests, and fails on a high-severity repo-doctor report.
-
-### 11. [LOW] Document setup, env vars and routes
-
-- **Category:** docs
-- **Location:** `README.md:3`
-- **Effort:** small
-
-**Evidence:** The README is a title and one sentence; it does not list DATABASE_URL, the two routes, or how to run the service.
-
-**Recommendation:** Add prerequisites, the required env vars, the two routes, and a curl example. Move the production URL and license into their own sections.
-
-### 12. [LOW] Add a license
-
-- **Category:** docs
-- **Location:** repository-wide
-- **Effort:** small
-
-**Evidence:** FACTS has hasLicense: false, so a reader has no legal permission to reuse the code.
-
-**Recommendation:** Add an MIT (or chosen) LICENSE file and a license line in the README.
+**Recommendation:** Add a CI workflow (e.g., GitHub Actions) that runs linting and tests, create a test suite for API routes, and include an appropriate open‑source license.
 
 ## Next steps
 
-1. Rotate the Stripe, JWT and GitHub credentials, then remove .env from the repo and its history.
-2. Replace jwt.decode with jwt.verify and parameterize the getUser query; add a test for a forged token and an injection payload.
-3. Commit a lockfile and add a CI workflow that runs the tests on every push.
+1. Remove all hard‑coded credentials and rotate the exposed secrets.
+2. Fix the SQL injection and admin token verification to properly validate inputs.
+3. Add a lockfile, CI pipeline, tests, and a license to improve maintainability and security posture.
 
 ---
 
-*local directory · 6 tool calls · 4 model calls · scripted-fixture · 179 ms*
+*local directory · 6 tool calls · 7 model calls · openai/gpt-oss-120b · 62 ms · 14,074 in / 2,294 out*

@@ -29,6 +29,9 @@ npm run demo
 export REPO_DOCTOR_API_KEY=your-key        # or GROQ_API_KEY / OPENAI_API_KEY
 node dist/cli.js Abdullah-Shah-G/recall
 
+# Or copy .env.example to .env, paste the key there (it is gitignored), and run:
+node --env-file=.env dist/cli.js Abdullah-Shah-G/recall
+
 # After `npm link`, a global install, or an npm release:
 repo-doctor Abdullah-Shah-G/recall
 npx repo-doctor Abdullah-Shah-G/recall
@@ -44,22 +47,23 @@ The offline demo writes this terminal report:
 repo-doctor  local/example-repo
 demo/example-repo
 
-12 findings: 3 critical, 2 high, 4 medium, 3 low
+7 findings: 2 critical, 2 high, 2 medium, 1 low
 
 SUMMARY
-notes-service is a small Express API with four dependencies, no tests, no CI and a
-lockfile. Two paths are exploitable as written: the admin route trusts an unverified
-JWT, and getUser interpolates the id into SQL. A committed .env and a hardcoded GitHub
-token mean those credentials should already be treated as leaked.
+The repository is a tiny Express notes API with a few source files and a package
+manifest. It contains multiple critical security issues, including hard-coded
+credentials and insecure authentication logic, plus a high-risk SQL injection.
+Maintenance gaps such as missing lockfile, tests, CI and license further increase risk.
 
 FINDINGS
-1. [CRITICAL] Remove the committed .env and rotate its keys
+1. [CRITICAL] Sensitive credentials committed in .env
 ...
 ```
 
 The full Markdown version is checked in at
-[docs/sample-report.md](docs/sample-report.md). It contains 12 findings against a
-five-file Express app in [demo/example-repo](demo/example-repo).
+[docs/sample-report.md](docs/sample-report.md). It contains 7 findings against the
+five-file Express app in [demo/example-repo](demo/example-repo), replayed from the
+genuine recording in `test/fixtures/recorded-transcript.json`.
 
 ## What you get
 
@@ -79,8 +83,10 @@ five-file Express app in [demo/example-repo](demo/example-repo).
   file tree are computed before the model starts, so it spends turns on real
   inspection instead of guessing repository shape.
 - **A reliable provider layer**: `AbortSignal.timeout` per request, retries for
-  network errors, timeouts, 429 (honoring `Retry-After`) and 5xx, a fallback model
-  for non-auth failures, typed error codes, and CLI hints for fixing each one.
+  network errors, timeouts, 5xx, 429 (honoring `Retry-After` and `try again in …`
+  hints) and provider-rejected tool calls, a default fallback model
+  (`openai/gpt-oss-20b`) for non-auth failures, typed error codes (including a
+  clear `too_large` diagnostic for 413s), and CLI hints for fixing each one.
 - **Record / replay** for deterministic tests and demos, plus an optional MCP
   stdio server so other agents can call `repo_doctor` as a tool.
 
@@ -110,17 +116,18 @@ GitHub URL  /  --local dir  /  --fixture repo.json
          pretty / markdown / json  (+ optional --out file)
 ```
 
-The model is told never to reproduce a credential. `scan_secrets` masks every hit
-before it reaches the model or the report, and tests assert the raw fake secrets
-never appear in tool output.
+The model is told never to reproduce a credential, and it is not trusted to
+remember that: `read_file`, `search_code` and `scan_secrets` all mask credential-like
+values (`sk_t***mple`, `ghp_***mple`) before the text reaches the model. Tests assert
+the raw fake secrets never appear in tool output, reports or the recorded transcript.
 
 ## Tools
 
 | Tool | Arguments (zod, strict) | What it does |
 | --- | --- | --- |
 | `list_files` | `prefix?`, `pattern?`, `limit?` (1–200) | Lists blob paths and sizes, filtered by directory prefix and shell-style `*` / `?` glob. |
-| `read_file` | `path`, `startLine?`, `endLine?` | Reads a text file with line numbers, up to 400 lines per call. Rejects binaries, directories, paths outside the repo, and files over 1 MB. |
-| `search_code` | `query` (2–120 chars), `limit?` (1–60) | Case-insensitive literal search returning `{ path, line, text }`. On GitHub this needs `GITHUB_TOKEN`; without it the tool returns a clear error telling the model to use `list_files` + `read_file`. |
+| `read_file` | `path`, `startLine?`, `endLine?` | Reads a text file with line numbers, up to 80 lines per call, and masks credential-like values. Rejects binaries, directories, paths outside the repo, and files over 1 MB. |
+| `search_code` | `query` (2–120 chars), `limit?` (1–60) | Case-insensitive literal search returning `{ path, line, text }` (with secrets masked). On GitHub this needs `GITHUB_TOKEN`; without it the tool returns a clear error telling the model to use `list_files` + `read_file`. |
 | `scan_secrets` | `limit?` (1–100), `prefix?` | Scans text files for GitHub/Stripe/OpenAI-style keys, AWS/Google/Slack tokens, private-key headers and assigned secrets. Values are masked (`ghp_***mple`); lockfiles and maps are skipped. |
 | `list_dependencies` | `path?` | Parses `package.json`, `requirements*.txt`, `go.mod` or `Cargo.toml`, returning each dependency with its spec, section and whether the spec is loose (`*`, `latest`, URLs, missing). Also reports npm scripts and whether a `test` script exists. |
 
@@ -207,16 +214,14 @@ two times.
 ## Offline demo, fixtures and tests
 
 - **`npm run demo`** runs the full CLI against [demo/example-repo](demo/example-repo)
-  using [test/fixtures/transcript.json](test/fixtures/transcript.json) and needs no
-  key or network. `npm run demo:markdown` regenerates
+  using [test/fixtures/recorded-transcript.json](test/fixtures/recorded-transcript.json)
+  and needs no key or network. `npm run demo:markdown` regenerates
   [docs/sample-report.md](docs/sample-report.md).
-- **Honest note about the checked-in transcript:** it is **hand-authored /
-  scripted**, not recorded from a live model, because no provider API key was
-  available while this project was built. Its `note` field and `model`
-  (`scripted-fixture`) say so. It still drives the real agent loop, executes every
-  tool against the real fixture files, runs zod validation and the integrity
-  checks, and renders the output. To replace it with a genuine recording using
-  your key:
+- **Genuine recording:** `recorded-transcript.json` is a real Groq run of
+  `openai/gpt-oss-120b` against the demo fixture on 2026-12-16, captured with
+  `--record` (7 model responses, 6 tool calls). Replaying it runs the real agent
+  loop and tools against the fixture without calling a model, and the checked-in
+  transcript contains only masked secret values. To record a fresh one with your key:
 
   ```bash
   export REPO_DOCTOR_API_KEY=your-key
@@ -224,14 +229,19 @@ two times.
   node dist/cli.js --local demo/example-repo --replay docs/recorded-demo.json
   ```
 
+- **Deterministic test fixture:** [test/fixtures/transcript.json](test/fixtures/transcript.json)
+  is hand-authored/scripted (`model: "scripted-fixture"`), not a model recording. It
+  drives the unit tests that assert the exact 12-finding report shape, severity
+  sorting and rendering. Keeping it separate from the genuine recording gives both
+  honest live evidence and stable regression assertions.
 - **[demo/example-repo](demo/example-repo) is deliberately unhealthy test data.**
   Its `.env` and tokens are obvious placeholders (`sk_test_example...`,
   `ghp_example...`), not working credentials. Don't copy any of it into real code.
   See [demo/README.md](demo/README.md).
-- **`npm test`** runs 145 tests in 13 files completely offline. Network calls are
-  faked at the `fetch` boundary, model calls are scripted or replayed, and the CLI
-  and MCP server are exercised in-process with captured I/O. CI runs typecheck,
-  lint, build and tests on Node 22 and 24.
+- **`npm test`** runs 154 tests in 13 files completely offline. Network calls are
+  faked at the `fetch` boundary, model calls are scripted or replayed (including the
+  genuine recorded transcript), and the CLI and MCP server are exercised in-process
+  with captured I/O. CI runs typecheck, lint, build and tests on Node 22 and 24.
 
 Project layout:
 
@@ -251,7 +261,7 @@ src/
   config.ts     config schema, env/file/flag precedence
   repo.ts       owner/name and GitHub URL parsing
   source.ts     source interface, deterministic file-tree summary, globs
-test/           145 offline tests + hand-authored transcript fixture
+test/           154 offline tests + scripted and genuine-recorded fixtures
 demo/           the deliberately insecure fixture repository
 docs/           generated sample report
 ```
@@ -300,9 +310,18 @@ its own; keep it as a local stdio server, not a public network service.
 - **Structural validation is not factual truth.** The schema and integrity checks
   guarantee a well-formed report with real paths and unique IDs; they cannot prove
   the model's wording or severity is correct. Read the evidence before acting.
-- **No genuine live transcript is checked in yet** (see the honest note above).
-  Live behavior depends on the provider/model; the OpenAI-compatible wire format
-  and error handling are covered with mocked responses.
+- **Live coverage:** the recorded transcript covers the local demo fixture, and a
+  full live GitHub audit was attempted with `GITHUB_TOKEN`. GitHub retrieval
+  (tree, file contents, dependency parsing) worked, but the complete model run did
+  not finish on Groq's free tier for a 24-file repository because of its 8,000
+  tokens-per-minute limit; retries, fallback and context compaction are in place,
+  and a paid tier or another OpenAI-compatible endpoint is recommended for larger
+  repos. Model outputs are only as good as the chosen model.
+- **Free-tier limits:** Groq's 8,000 TPM limit can make a multi-step audit slow.
+  repo-doctor reads at most 80 lines per `read_file` call, compacts older tool
+  results once they exceed ~14,000 characters, honors `Retry-After` / `try again
+  in …` hints, retries 429s, and falls back to `openai/gpt-oss-20b`; 413s surface
+  as a clear `too_large` error with a hint to raise the tier or lower `--max-steps`.
 - **Read-only static inspection.** No code is executed, no packages are installed,
   no vulnerability database is queried. `list_dependencies` reports specs and loose
   pins, not CVEs.
@@ -314,8 +333,9 @@ its own; keep it as a local stdio server, not a public network service.
   and returns GitHub's code-search fragments without line numbers, and GitHub code
   search results are capped by `per_page`/`limit`.
 - **Local limits:** up to 5,000 tree files per walk, 1 MB per file read, 200 KB per
-  searched file (1,500 text files per search), and `maxFileBytes` (default 24 KB)
-  per model tool result before the agent truncates it.
+  searched file (1,500 text files per search), 80 lines per `read_file` call, a
+  12,000-character tool-result cap, and history compaction once tool results cross
+  14,000 characters.
 - **MCP surface is intentionally small:** stdio only, one tool, no resources,
   prompts or auth.
 

@@ -31,8 +31,8 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "demo": "npm run build && node dist/cli.js --local demo/example-repo --replay test/fixtures/transcript.json",
-    "demo:markdown": "npm run build && node dist/cli.js --local demo/example-repo --replay test/fixtures/transcript.json --format markdown --out docs/sample-report.md --quiet",
+    "demo": "npm run build && node dist/cli.js --local demo/example-repo --replay test/fixtures/recorded-transcript.json",
+    "demo:markdown": "npm run build && node dist/cli.js --local demo/example-repo --replay test/fixtures/recorded-transcript.json --format markdown --out docs/sample-report.md --quiet",
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
