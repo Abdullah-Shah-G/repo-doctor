@@ -1,0 +1,9 @@
+{
+  "baseUrl": "https://api.groq.com/openai/v1",
+  "model": "openai/gpt-oss-120b",
+  "fallbackModel": "openai/gpt-oss-20b",
+  "maxSteps": 8,
+  "requestTimeoutMs": 45000,
+  "maxFileBytes": 24000,
+  "temperature": 0.2
+}

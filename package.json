@@ -1,0 +1,50 @@
+{
+  "name": "repo-doctor",
+  "version": "0.1.0",
+  "description": "Point it at a GitHub repo and get a prioritized refactor, security and dependency report.",
+  "license": "MIT",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "keywords": [
+    "cli",
+    "code-review",
+    "security",
+    "dependencies",
+    "llm",
+    "agents",
+    "mcp"
+  ],
+  "bin": {
+    "repo-doctor": "dist/cli.js",
+    "repo-doctor-mcp": "dist/mcp.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "demo": "npm run build && node dist/cli.js --local demo/example-repo --replay test/fixtures/transcript.json",
+    "demo:markdown": "npm run build && node dist/cli.js --local demo/example-repo --replay test/fixtures/transcript.json --format markdown --out docs/sample-report.md --quiet",
+    "prepublishOnly": "npm run build"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^24.10.1",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.0",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.76.0",
+    "vitest": "^5.1.2"
+  }
+}

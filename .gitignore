@@ -1,0 +1,11 @@
+node_modules/
+dist/
+coverage/
+*.log
+.env
+.env.local
+repo-doctor.config.json
+report.md
+
+# The demo fixture intentionally contains a committed .env with fake values.
+!demo/example-repo/.env
