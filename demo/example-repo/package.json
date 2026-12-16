@@ -1,0 +1,16 @@
+{
+  "name": "notes-service",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A tiny Express API for notes.",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "jsonwebtoken": "8.5.1",
+    "lodash": "^4.17.20",
+    "request": "*"
+  }
+}
